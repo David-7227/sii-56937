@@ -2,7 +2,7 @@
 //
 //////////////////////////////////////////////////////////////////////
 #include <fstream>
-#include "Mundo.h"
+#include "MundoServidor.h"
 #include "glut.h"
 
 #include <stdlib.h>
@@ -11,11 +11,49 @@
 #include <math.h>
 #include <unistd.h>
 #include <fcntl.h>
-
+#include <sys/stat.h>
 #include <sys/mman.h>
+#include <pthread.h>
+#include <errno.h>
+
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
+
+void* hilo_comandos(void* d)
+{
+      CMundo* p=(CMundo*) d;
+      p->RecibeComandosJugador();
+      return NULL;
+}
+
+void CMundo::RecibeComandosJugador()
+{
+
+
+     fdTeclas = open("/tmp/FIFO_TECLAS", O_RDONLY);
+
+     if (fdTeclas == -1){
+        perror("Error al abrir FIFO_TECLAS");
+        return;
+     }	
+	
+     while (1) {
+            usleep(10);
+            char cad[100];
+            read(fdTeclas, cad, sizeof(cad));
+            unsigned char key;
+            sscanf(cad,"%c",&key);
+            if(key=='s')ordenJugador1=-4;
+            if(key=='w')ordenJugador1=4;
+            if(key=='l')ordenJugador2=-4;
+            if(key=='o')ordenJugador2=4;
+            // Detener las raquetas al soltar una tecla
+     	    if (key == '1') ordenJugador1 = 0;
+            if (key == '2') ordenJugador2 = 0;
+      }
+}
+
 
 CMundo::CMundo()
 {
@@ -27,14 +65,24 @@ CMundo::~CMundo()
 	
 	
     	if (fd >= 0)
-    	{
-        	close(fd);
-    	}	
-	
-	if (datosMem != nullptr)
-    	{
-        	munmap(datosMem, sizeof(DatosMemCompartida));
-    	}
+    {
+        close(fd);
+    }
+
+    if (fdCoordenadas >= 0)
+    {
+        close(fdCoordenadas);
+    }
+
+    unlink("/tmp/FIFO_COORDENADAS");
+    
+    if (hiloCreado){
+    	pthread_cancel(idh1);
+    	pthread_join(idh1, NULL);
+   }
+   if (fdTeclas >= 0){
+        close(fdTeclas);
+   }
 }
 
 void CMundo::InitGL()
@@ -128,24 +176,12 @@ void CMundo::OnDraw()
 
 void CMundo::OnTimer(int value)
 {	
+	
+	// Aplicar las órdenes recibidas del cliente
 
-	// Movimiento del bot:
-
-	if (datosMem->accion == 1)	// Si tenis detecta que la acción vale 1, entonces subirá.
-   	{
-        	OnKeyboardDown('w', 0, 0);
-    	}
-    	else if (datosMem->accion == -1)
-    	{
-        	OnKeyboardDown('s', 0, 0);
-    	}
-    	else
-    	{
-        	jugador1.velocidad.y = 0;
-    	}
-
-
-
+	jugador1.velocidad.y = ordenJugador1.load();
+	jugador2.velocidad.y = ordenJugador2.load();
+	
 	jugador1.Mueve(0.025f);
 	jugador2.Mueve(0.025f);
 	esfera.Mueve(0.025f);
@@ -183,7 +219,15 @@ void CMundo::OnTimer(int value)
 		write(fd, mensaje, strlen(mensaje));
 	}
 	
-	if(puntos1>=3){
+	char cad[200];
+	sprintf(cad,"%f %f %f %f %f %f %f %f %f %f %d %d", esfera.centro.x,esfera.centro.y, jugador1.x1,jugador1.y1,jugador1.x2,jugador1.y2,jugador2.x1,jugador2.y1,jugador2.x2,jugador2.y2, puntos1, puntos2);
+	
+	if (write(fdCoordenadas, cad, sizeof(cad)) == -1){
+	
+    		perror("Error al enviar las coordenadas");
+	}
+	
+	if(puntos1>=5){
 		char mensaje1[100];
 		sprintf(mensaje1, "Jugador 1 gana el partido con un resultado de %d - %d.\n", puntos1, puntos2);
 		write(fd, mensaje1, strlen(mensaje1));
@@ -191,7 +235,7 @@ void CMundo::OnTimer(int value)
 		
 	}
 	
-	else if(puntos2>=3){
+	else if(puntos2>=5){
 		char mensaje2[100];
 		sprintf(mensaje2, "Jugador 2 gana el partido con un resultado de %d - %d.\n", puntos1, puntos2);
 		write(fd, mensaje2, strlen(mensaje2));
@@ -199,11 +243,7 @@ void CMundo::OnTimer(int value)
 		
 	}	
 	
-	// Necesitamos que el bot vay actualizando su información de la esfera y la raqueta:
 	
-	datosMem->esfera = esfera;
-	datosMem->raqueta1 = jugador1; 
-
 }
 
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
@@ -277,30 +317,34 @@ void CMundo::Init()
     	exit(1);
 	}
 	
-	/* Abrir el los datos de la memoria (P3)*/
+	/* Crear y abrir la FIFO de coordenadas (P4) */
+
+	unlink("/tmp/FIFO_COORDENADAS");
+
+	if (mkfifo("/tmp/FIFO_COORDENADAS", 0666) == -1){
 	
-	fdMem=open("/tmp/DATOS_MEM_COMPARTIDA", O_CREAT|O_RDWR, 0666);
+    		perror("Error al crear FIFO_COORDENADAS");
+    		exit(1);
+	}
+
+	fdCoordenadas = open("/tmp/FIFO_COORDENADAS", O_WRONLY);
+
+	if (fdCoordenadas == -1){
 	
-	if (fdMem < 0) {
-    	perror("No puede abrirse el FIFO");
-    	exit(1);
+    		perror("Error al abrir FIFO_COORDENADAS");
+    		exit(1);
 	}
 	
-	ftruncate(fdMem, sizeof(DatosMemCompartida));
 	
-	void* direccion;
+	// Crear el hilo encargado de recibir las teclas del cliente
 
-	direccion = mmap(NULL, sizeof(DatosMemCompartida), PROT_READ | PROT_WRITE, MAP_SHARED, fdMem, 0);
-	if (direccion == MAP_FAILED)
-	{
-		perror("Error en la proyeccion mmap"); 
-		exit(1);
+	int error = pthread_create(&idh1, NULL, hilo_comandos, this);
+
+	if (error != 0){
+    		fprintf(stderr, "Error al crear el hilo: %s\n", strerror(error));
+    		exit(1);
 	}
-	close(fdMem);
 
-	datosMem = (DatosMemCompartida*)direccion;
-	datosMem->accion = 0;
-	datosMem->esfera = esfera;
-	datosMem->raqueta1 = jugador1;
+	hiloCreado = true;
 	
 }
