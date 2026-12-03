@@ -1,6 +1,21 @@
 
 DAVID FERNANDEZ
 
+# Práctica 4:
+
+Se ha separado el programa tenis en otros dos programas llamados cliente y servidor. 
+Hemos utilizados tuberías e hilos para la comunicación entre dichos programas.
+
+El cliente es el programa desde donde se controlan las teclas del juego, mientras que el servidor es el que recibe
+la tecla pulsada y dibuja los movimientos. El juego se retransmite al cliente, de modo que en ambas ventanas se visualiza lo mismo.
+
+# Práctica 3:
+
+En esta práctica hemos utilizado la proyección de ficheros en memoria para crear un ejecutable llamado bot, el cual
+se encarga de controlar la raqueta1 de forma automática.
+
+
+
 # Práctica 2:
 
 Se ha implementado un programa logger que recibe
