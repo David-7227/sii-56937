@@ -1,20 +1,23 @@
 CMAKE_MINIMUM_REQUIRED(VERSION 3.10)
 PROJECT (TENIS)
-
+FIND_PACKAGE(Threads REQUIRED)
 INCLUDE_DIRECTORIES(${PROJECT_SOURCE_DIR}/include)
 
 SET(COMMON_SRCS
-    src/Mundo.cpp
+   
     src/Esfera.cpp
     src/Plano.cpp
     src/Raqueta.cpp
     src/Vector2D.cpp
 )
 
-ADD_EXECUTABLE(tenis src/tenis.cpp ${COMMON_SRCS})
+ADD_EXECUTABLE(cliente src/cliente.cpp src/MundoCliente.cpp ${COMMON_SRCS})
+
+ADD_EXECUTABLE(servidor src/servidor.cpp src/MundoServidor.cpp ${COMMON_SRCS})
 
 add_executable(logger src/logger.cpp)
 
 add_executable(bot src/bot.cpp)
 
-TARGET_LINK_LIBRARIES(tenis glut GL GLU)
+TARGET_LINK_LIBRARIES(cliente glut GL GLU)
+TARGET_LINK_LIBRARIES(servidor PRIVATE glut GL GLU Threads::Threads)

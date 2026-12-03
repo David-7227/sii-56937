@@ -15,6 +15,10 @@
 #include "Esfera.h"
 #include "Raqueta.h"
 #include "DatosMemCompartida.h"
+
+#include <pthread.h>
+#include <atomic>
+
 class CMundo  
 {
 public:
@@ -27,7 +31,8 @@ public:
 	void OnKeyboardUp(unsigned char key, int x, int y);
 	void OnTimer(int value);
 	void OnDraw();	
-
+	void RecibeComandosJugador();
+	
 	Esfera esfera;
 	std::vector<Plano> paredes;
 	Plano fondo_izq;
@@ -39,8 +44,18 @@ public:
 	int puntos2=0;
 	
 	int fd; //Descriptor tuberia fifo
-	
+	int fdCoordenadas = -1;
 	int fdMem; // Descriptor para la memoria compartida
+	
+	int fdTeclas = -1;
+
+	pthread_t idh1;
+
+	bool hiloCreado = false;
+
+	std::atomic<int> ordenJugador1{0};
+	std::atomic<int> ordenJugador2{0};
+	
 	DatosMemCompartida* datosMem = nullptr; // Puntero a DatosMemCompartida
 	
 };

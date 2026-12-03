@@ -2,7 +2,7 @@
 //
 //////////////////////////////////////////////////////////////////////
 #include <fstream>
-#include "Mundo.h"
+#include "MundoCliente.h"
 #include "glut.h"
 
 #include <stdlib.h>
@@ -11,7 +11,7 @@
 #include <math.h>
 #include <unistd.h>
 #include <fcntl.h>
-
+#include <sys/stat.h>
 #include <sys/mman.h>
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -26,14 +26,15 @@ CMundo::~CMundo()
 {
 	
 	
-    	if (fd >= 0)
-    	{
-        	close(fd);
+    	if (fdCoordenadas >= 0){
+        	close(fdCoordenadas);
     	}	
+    	
+    	if (fdTeclas >= 0){
+        	close(fdTeclas);
+    	}
 	
-	if (datosMem != nullptr)
-    	{
-    		datosMem->fin=1;
+	if (datosMem != nullptr){
         	munmap(datosMem, sizeof(DatosMemCompartida));
     	}
 }
@@ -128,113 +129,117 @@ void CMundo::OnDraw()
 }
 
 void CMundo::OnTimer(int value)
-{	
+{
+    char cad[200] = {};
 
-	// Movimiento del bot:
+    // Recibir las coordenadas del servidor
+    size_t recibidos = 0;
 
-	if (datosMem->accion == 1)	// Si tenis detecta que la acción vale 1, entonces subirá.
-   	{
-        	OnKeyboardDown('w', 0, 0);
-    	}
-    	else if (datosMem->accion == -1)
-    	{
-        	OnKeyboardDown('s', 0, 0);
-    	}
-    	else
-    	{
-        	jugador1.velocidad.y = 0;
-    	}
+    while (recibidos < sizeof(cad))
+    {
+        ssize_t leidos = read(fdCoordenadas, cad + recibidos, sizeof(cad) - recibidos);
 
+        if (leidos == 0)
+        {
+            printf("El servidor ha cerrado la FIFO\n");
+            exit(0);
+        }
 
+        if (leidos < 0)
+        {
+            perror("Error al leer la FIFO");
+            exit(1);
+        }
 
-	jugador1.Mueve(0.025f);
-	jugador2.Mueve(0.025f);
-	esfera.Mueve(0.025f);
-	int i;
-	for(i=0;i<paredes.size();i++)
-	{
-		paredes[i].Rebota(esfera);
-		paredes[i].Rebota(jugador1);
-		paredes[i].Rebota(jugador2);
+        recibidos += leidos;
+    }
+
+    // Convertir la cadena recibida en valores numéricos
+    int valores = sscanf(cad,
+                        "%f %f %f %f %f %f %f %f %f %f %d %d",
+                        &esfera.centro.x,
+                        &esfera.centro.y,
+                        &jugador1.x1,
+                        &jugador1.y1,
+                        &jugador1.x2,
+                        &jugador1.y2,
+                        &jugador2.x1,
+                        &jugador2.y1,
+                        &jugador2.x2,
+                        &jugador2.y2,
+                        &puntos1,
+                        &puntos2);
+
+    if (valores != 12)
+    {
+        printf("Error al interpretar las coordenadas\n");
+        return;
+    }
+
+    // Actualizar los datos compartidos con el bot
+    datosMem->esfera = esfera;
+    datosMem->raqueta1 = jugador1;
+    
+    // Enviar al servidor las órdenes del bot
+
+	int accionActual = datosMem->accion;
+
+	if (accionActual != accionAnteriorBot){
+    		char tecla;
+
+    		if(accionActual==1){
+    		
+    			tecla='w';
+    		
+    		}
+    		else if(accionActual==-1){
+    		
+    			tecla='s';
+    		
+    		}
+    		else{
+    			tecla='1';
+    		}
+    		
+    		write(fdTeclas, &tecla,1);
+    		accionAnteriorBot=accionActual;
+    		
 	}
-
-	jugador1.Rebota(esfera);
-	jugador2.Rebota(esfera);
-	if(fondo_izq.Rebota(esfera))
-	{
-		esfera.centro.x=0;
-		esfera.centro.y=rand()/(float)RAND_MAX;
-		esfera.velocidad.x=2+2*rand()/(float)RAND_MAX;
-		esfera.velocidad.y=2+2*rand()/(float)RAND_MAX;
-		puntos2++;
-		char mensaje[100];
-		sprintf(mensaje, "Jugador 2 marca 1 punto, lleva un total de %d puntos.\n", puntos2);
-		write(fd, mensaje, strlen(mensaje));
-	}
-
-	if(fondo_dcho.Rebota(esfera))
-	{
-		esfera.centro.x=0;
-		esfera.centro.y=rand()/(float)RAND_MAX;
-		esfera.velocidad.x=-2-2*rand()/(float)RAND_MAX;
-		esfera.velocidad.y=-2-2*rand()/(float)RAND_MAX;
-		puntos1++;
-		char mensaje[100];
-		sprintf(mensaje, "Jugador 1 marca 1 punto, lleva un total de %d puntos.\n", puntos1);
-		write(fd, mensaje, strlen(mensaje));
-	}
-	
-	if(puntos1>=3){
-		char mensaje1[100];
-		sprintf(mensaje1, "Jugador 1 gana el partido con un resultado de %d - %d.\n", puntos1, puntos2);
-		write(fd, mensaje1, strlen(mensaje1));
-		exit(0);
-		
-	}
-	
-	else if(puntos2>=3){
-		char mensaje2[100];
-		sprintf(mensaje2, "Jugador 2 gana el partido con un resultado de %d - %d.\n", puntos1, puntos2);
-		write(fd, mensaje2, strlen(mensaje2));
-		exit(0);
-		
-	}	
-	
-	// Necesitamos que el bot vay actualizando su información de la esfera y la raqueta:
-	
-	datosMem->esfera = esfera;
-	datosMem->raqueta1 = jugador1; 
-
 }
-
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 {
-	switch(key)
-	{
-//	case 'a':jugador1.velocidad.x=-1;break;
-//	case 'd':jugador1.velocidad.x=1;break;
-	case 's':jugador1.velocidad.y=-4;break;
-	case 'w':jugador1.velocidad.y=4;break;
-	case 'l':jugador2.velocidad.y=-4;break;
-	case 'o':jugador2.velocidad.y=4;break;
+	if (key == 'w' || key == 's' || key == 'o' || key == 'l'){
+        	char cad[2];
 
-	}
+        	sprintf(cad, "%c", key);
+
+        	if (write(fdTeclas, cad, 1) != 1){
+            		perror("Error al enviar la tecla");
+        	}
+    	}
 }
 
 void CMundo::OnKeyboardUp(unsigned char key, int x, int y)
 {
    
-    switch(key)
-    {
-        case 's':
-        case 'w':
-            jugador1.velocidad.y = 0;
-            break;
+    char orden;
 
-        case 'l':
-        case 'o':
-            jugador2.velocidad.y = 0;
-            break;
+    if (key == 'w' || key == 's')
+    {
+        orden = '1';
+    }
+    else if (key == 'o' || key == 'l')
+    {
+        orden = '2';
+    }
+    else
+    {
+        return;
+    }
+
+    if (write(fdTeclas, &orden, 1) != 1)
+    {
+        perror("Error al enviar la liberacion de tecla");
     }
 }
 
@@ -269,14 +274,6 @@ void CMundo::Init()
 	jugador2.x1=6;jugador2.y1=-1;
 	jugador2.x2=6;jugador2.y2=1;
 	
-	/* Abrir el FIFO (P2)*/
-	
-	fd = open("/tmp/FIFO_LOGGER", O_WRONLY);
-
-	if (fd < 0) {
-    	perror("No puede abrirse el FIFO");
-    	exit(1);
-	}
 	
 	/* Abrir el los datos de la memoria (P3)*/
 	
@@ -301,8 +298,34 @@ void CMundo::Init()
 
 	datosMem = (DatosMemCompartida*)direccion;
 	datosMem->accion = 0;
-	datosMem->fin=0;
 	datosMem->esfera = esfera;
 	datosMem->raqueta1 = jugador1;
+	
+	/* Crear y abrir la FIFO para enviar las teclas al servidor y abrir FIFO de coordenadas (P4) */
+
+	
+
+	unlink("/tmp/FIFO_TECLAS");
+
+	if (mkfifo("/tmp/FIFO_TECLAS", 0666) == -1)
+	{
+  		perror("Error al crear FIFO_TECLAS");
+    		exit(1);
+	}
+	
+	fdCoordenadas = open("/tmp/FIFO_COORDENADAS", O_RDONLY);
+
+	if (fdCoordenadas == -1){
+    		perror("Error al abrir FIFO_COORDENADAS");
+    		exit(1);
+	}
+	
+	fdTeclas = open("/tmp/FIFO_TECLAS", O_WRONLY);
+
+	if (fdTeclas == -1)
+	{
+    		perror("Error al abrir FIFO_TECLAS");
+    		exit(1);
+	}
 	
 }
