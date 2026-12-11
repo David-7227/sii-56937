@@ -15,7 +15,7 @@
 #include "Esfera.h"
 #include "Raqueta.h"
 #include "DatosMemCompartida.h"
-
+#include "Socket.h"
 #include <pthread.h>
 #include <atomic>
 
@@ -44,10 +44,10 @@ public:
 	int puntos2=0;
 	
 	int fd; //Descriptor tuberia fifo
-	int fdCoordenadas = -1;
+	
 	int fdMem; // Descriptor para la memoria compartida
 	
-	int fdTeclas = -1;
+	
 
 	pthread_t idh1;
 
@@ -57,7 +57,8 @@ public:
 	std::atomic<int> ordenJugador2{0};
 	
 	DatosMemCompartida* datosMem = nullptr; // Puntero a DatosMemCompartida
-	
+	Socket socketConexion;
+	Socket socketCliente;
 };
 
 #endif // !defined(AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)

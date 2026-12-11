@@ -24,19 +24,13 @@ CMundo::CMundo()
 
 CMundo::~CMundo()
 {
-	
-	
-    	if (fdCoordenadas >= 0){
-        	close(fdCoordenadas);
-    	}	
-    	
-    	if (fdTeclas >= 0){
-        	close(fdTeclas);
-    	}
-	
-	if (datosMem != nullptr){
-        	munmap(datosMem, sizeof(DatosMemCompartida));
-    	}
+    
+    socketServidor.Close();
+  
+    if (datosMem != nullptr)
+    {
+        munmap(datosMem, sizeof(DatosMemCompartida));
+    }
 }
 
 void CMundo::InitGL()
@@ -130,30 +124,69 @@ void CMundo::OnDraw()
 
 void CMundo::OnTimer(int value)
 {
-    char cad[200] = {};
+	//
+static int contador = 0;
 
-    // Recibir las coordenadas del servidor
-    size_t recibidos = 0;
+contador++;
 
+if (contador % 10==0)
+{
+    printf("CLIENTE: OnTimer numero %d\n", contador);
+    fflush(stdout);
+}
+	//
+
+     char cad[200] = {};
+
+    // Recibir las coordenadas del servidor mediante socket
+    
+    int recibidos = 0;
+    
+    //
+static bool primeraVez = true;
+
+if (primeraVez)
+{
+    printf("CLIENTE: Esperando coordenadas\n");
+    fflush(stdout);
+}
+
+   //
+   
+   
     while (recibidos < sizeof(cad))
     {
-        ssize_t leidos = read(fdCoordenadas, cad + recibidos, sizeof(cad) - recibidos);
+        int leidos = socketServidor.Receive(
+            cad + recibidos,
+            sizeof(cad) - recibidos
+        );
 
-        if (leidos == 0)
+        if (leidos <= 0)
         {
-            printf("El servidor ha cerrado la FIFO\n");
+            printf("Se ha cerrado la conexion con el servidor\n");
             exit(0);
         }
-
-        if (leidos < 0)
-        {
-            perror("Error al leer la FIFO");
-            exit(1);
-        }
-
+        
+        //
+        if (primeraVez)
+{
+    printf("CLIENTE: He recibido %d bytes\n", leidos);
+    fflush(stdout);
+}
+	//
+	
         recibidos += leidos;
     }
-
+    
+    	//
+    if (primeraVez)
+{
+    printf("CLIENTE: He recibido los 200 bytes correctamente\n");
+    fflush(stdout);
+    primeraVez = false;
+}
+	//
+  
     // Convertir la cadena recibida en valores numéricos
     int valores = sscanf(cad,
                         "%f %f %f %f %f %f %f %f %f %f %d %d",
@@ -201,27 +234,32 @@ void CMundo::OnTimer(int value)
     			tecla='1';
     		}
     		
-    		write(fdTeclas, &tecla,1);
-    		accionAnteriorBot=accionActual;
+    		if (socketServidor.Send(&tecla, 1) == 1){
+    			accionAnteriorBot = accionActual;
+		}
+		else{
+    			printf("Error al enviar la orden del bot\n");
+		}
     		
 	}
 }
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 {
-	if (key == 'w' || key == 's' || key == 'o' || key == 'l'){
-        	char cad[2];
+    if (key == 'w' || key == 's' || key == 'o' || key == 'l')
+    {
+        char cad[2];
 
-        	sprintf(cad, "%c", key);
+        sprintf(cad, "%c", key);
 
-        	if (write(fdTeclas, cad, 1) != 1){
-            		perror("Error al enviar la tecla");
-        	}
-    	}
+        if (socketServidor.Send(cad, 1) != 1)
+        {
+            printf("Error al enviar la tecla\n");
+        }
+    }
 }
 
 void CMundo::OnKeyboardUp(unsigned char key, int x, int y)
 {
-   
     char orden;
 
     if (key == 'w' || key == 's')
@@ -237,12 +275,11 @@ void CMundo::OnKeyboardUp(unsigned char key, int x, int y)
         return;
     }
 
-    if (write(fdTeclas, &orden, 1) != 1)
+    if (socketServidor.Send(&orden, 1) != 1)
     {
-        perror("Error al enviar la liberacion de tecla");
+        printf("Error al enviar la liberacion de tecla\n");
     }
 }
-
 void CMundo::Init()
 {
 	Plano p;
@@ -301,9 +338,7 @@ void CMundo::Init()
 	datosMem->esfera = esfera;
 	datosMem->raqueta1 = jugador1;
 	
-	/* Crear y abrir la FIFO para enviar las teclas al servidor y abrir FIFO de coordenadas (P4) */
-
-	
+	/* Crear y abrir la FIFO para enviar las teclas al servidor y abrir FIFO de coordenadas (P4) 
 
 	unlink("/tmp/FIFO_TECLAS");
 
@@ -325,6 +360,41 @@ void CMundo::Init()
 	if (fdTeclas == -1)
 	{
     		perror("Error al abrir FIFO_TECLAS");
+    		exit(1);
+	}
+	*/
+	
+	/* Conexión con el servidor mediante socket (P5) */
+
+	// Pedir el nombre del cliente
+	char nombre[100] = {};
+
+	printf("Introduce tu nombre: ");
+	fflush(stdout);
+
+	if (fgets(nombre, sizeof(nombre), stdin) == NULL){
+    		printf("Error al leer el nombre\n");
+    		exit(1);
+	}
+
+	// Eliminar el salto de línea introducido al pulsar Enter
+	nombre[strcspn(nombre, "\n")] = '\0';
+
+	// Dirección IP y puerto del servidor
+	char ip[] = "127.0.0.1";
+	int puerto = 5000;
+
+	// Conectarse al servidor
+	if (socketServidor.Connect(ip, puerto) == -1){
+    		printf("Error al conectar con el servidor\n");
+    		exit(1);
+	}
+
+	printf("Conectado al servidor\n");
+
+	// Enviar el nombre al servidor
+	if (socketServidor.Send(nombre, sizeof(nombre)) != sizeof(nombre)){
+    		printf("Error al enviar el nombre\n");
     		exit(1);
 	}
 	
