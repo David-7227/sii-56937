@@ -15,6 +15,8 @@
 #include "Esfera.h"
 #include "Raqueta.h"
 #include "DatosMemCompartida.h"
+#include "Socket.h"
+
 class CMundo  
 {
 public:
@@ -39,11 +41,12 @@ public:
 	int puntos2=0;
 	
 	int fd; //Descriptor tuberia fifo
-	int fdCoordenadas = -1;
-	int fdTeclas = -1;
+	
 	int fdMem; // Descriptor para la memoria compartida
 	int accionAnteriorBot=0;
 	DatosMemCompartida* datosMem = nullptr; // Puntero a DatosMemCompartida
+	Socket socketServidor; 
+	
 	
 };
 

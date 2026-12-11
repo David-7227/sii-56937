@@ -29,29 +29,29 @@ void* hilo_comandos(void* d)
 
 void CMundo::RecibeComandosJugador()
 {
+    while (1)
+    {
+        unsigned char key;
 
+        // Recibir una tecla del cliente mediante socket
+        int leidos = socketCliente.Receive((char*)&key, 1);
 
-     fdTeclas = open("/tmp/FIFO_TECLAS", O_RDONLY);
+        if (leidos <= 0)
+        {
+            printf("El cliente se ha desconectado\n");
+            break;
+        }
 
-     if (fdTeclas == -1){
-        perror("Error al abrir FIFO_TECLAS");
-        return;
-     }	
-	
-     while (1) {
-            usleep(10);
-            char cad[100];
-            read(fdTeclas, cad, sizeof(cad));
-            unsigned char key;
-            sscanf(cad,"%c",&key);
-            if(key=='s')ordenJugador1=-4;
-            if(key=='w')ordenJugador1=4;
-            if(key=='l')ordenJugador2=-4;
-            if(key=='o')ordenJugador2=4;
-            // Detener las raquetas al soltar una tecla
-     	    if (key == '1') ordenJugador1 = 0;
-            if (key == '2') ordenJugador2 = 0;
-      }
+        // Aplicar las órdenes de movimiento
+        if (key == 's') ordenJugador1 = -4;
+        if (key == 'w') ordenJugador1 = 4;
+        if (key == 'l') ordenJugador2 = -4;
+        if (key == 'o') ordenJugador2 = 4;
+
+        // Detener las raquetas al soltar las teclas
+        if (key == '1') ordenJugador1 = 0;
+        if (key == '2') ordenJugador2 = 0;
+    }
 }
 
 
@@ -62,27 +62,22 @@ CMundo::CMundo()
 
 CMundo::~CMundo()
 {
-	
-	
-    	if (fd >= 0)
+    
+    if (fd >= 0)
     {
         close(fd);
     }
 
-    if (fdCoordenadas >= 0)
+    
+    if (hiloCreado)
     {
-        close(fdCoordenadas);
+        pthread_cancel(idh1);
+        pthread_join(idh1, NULL);
     }
 
-    unlink("/tmp/FIFO_COORDENADAS");
     
-    if (hiloCreado){
-    	pthread_cancel(idh1);
-    	pthread_join(idh1, NULL);
-   }
-   if (fdTeclas >= 0){
-        close(fdTeclas);
-   }
+    socketCliente.Close();
+    socketConexion.Close();
 }
 
 void CMundo::InitGL()
@@ -175,104 +170,151 @@ void CMundo::OnDraw()
 }
 
 void CMundo::OnTimer(int value)
-{	
-	
-	// Aplicar las órdenes recibidas del cliente
+{
+    // Aplicar las órdenes recibidas del cliente
 
-	jugador1.velocidad.y = ordenJugador1.load();
-	jugador2.velocidad.y = ordenJugador2.load();
-	
-	jugador1.Mueve(0.025f);
-	jugador2.Mueve(0.025f);
-	esfera.Mueve(0.025f);
-	int i;
-	for(i=0;i<paredes.size();i++)
-	{
-		paredes[i].Rebota(esfera);
-		paredes[i].Rebota(jugador1);
-		paredes[i].Rebota(jugador2);
-	}
+    jugador1.velocidad.y = ordenJugador1.load();
+    jugador2.velocidad.y = ordenJugador2.load();
 
-	jugador1.Rebota(esfera);
-	jugador2.Rebota(esfera);
-	if(fondo_izq.Rebota(esfera))
-	{
-		esfera.centro.x=0;
-		esfera.centro.y=rand()/(float)RAND_MAX;
-		esfera.velocidad.x=2+2*rand()/(float)RAND_MAX;
-		esfera.velocidad.y=2+2*rand()/(float)RAND_MAX;
-		puntos2++;
-		char mensaje[100];
-		sprintf(mensaje, "Jugador 2 marca 1 punto, lleva un total de %d puntos.\n", puntos2);
-		write(fd, mensaje, strlen(mensaje));
-	}
+    // Mover las raquetas y la pelota
 
-	if(fondo_dcho.Rebota(esfera))
-	{
-		esfera.centro.x=0;
-		esfera.centro.y=rand()/(float)RAND_MAX;
-		esfera.velocidad.x=-2-2*rand()/(float)RAND_MAX;
-		esfera.velocidad.y=-2-2*rand()/(float)RAND_MAX;
-		puntos1++;
-		char mensaje[100];
-		sprintf(mensaje, "Jugador 1 marca 1 punto, lleva un total de %d puntos.\n", puntos1);
-		write(fd, mensaje, strlen(mensaje));
-	}
-	
-	char cad[200];
-	sprintf(cad,"%f %f %f %f %f %f %f %f %f %f %d %d", esfera.centro.x,esfera.centro.y, jugador1.x1,jugador1.y1,jugador1.x2,jugador1.y2,jugador2.x1,jugador2.y1,jugador2.x2,jugador2.y2, puntos1, puntos2);
-	
-	if (write(fdCoordenadas, cad, sizeof(cad)) == -1){
-	
-    		perror("Error al enviar las coordenadas");
-	}
-	
-	if(puntos1>=5){
-		char mensaje1[100];
-		sprintf(mensaje1, "Jugador 1 gana el partido con un resultado de %d - %d.\n", puntos1, puntos2);
-		write(fd, mensaje1, strlen(mensaje1));
-		exit(0);
-		
-	}
-	
-	else if(puntos2>=5){
-		char mensaje2[100];
-		sprintf(mensaje2, "Jugador 2 gana el partido con un resultado de %d - %d.\n", puntos1, puntos2);
-		write(fd, mensaje2, strlen(mensaje2));
-		exit(0);
-		
-	}	
-	
-	
+    jugador1.Mueve(0.025f);
+    jugador2.Mueve(0.025f);
+    esfera.Mueve(0.025f);
+
+    // Comprobar colisiones con las paredes
+
+    int i;
+
+    for (i = 0; i < paredes.size(); i++)
+    {
+        paredes[i].Rebota(esfera);
+        paredes[i].Rebota(jugador1);
+        paredes[i].Rebota(jugador2);
+    }
+
+    // Comprobar colisiones con las raquetas
+
+    jugador1.Rebota(esfera);
+    jugador2.Rebota(esfera);
+
+    // Comprobar si marca el jugador 2
+
+    if (fondo_izq.Rebota(esfera))
+    {
+        esfera.centro.x = 0;
+        esfera.centro.y = rand() / (float)RAND_MAX;
+        esfera.velocidad.x = 2 + 2 * rand() / (float)RAND_MAX;
+        esfera.velocidad.y = 2 + 2 * rand() / (float)RAND_MAX;
+
+        puntos2++;
+
+        char mensaje[100];
+
+        sprintf(mensaje,
+                "Jugador 2 marca 1 punto, lleva un total de %d puntos.\n",
+                puntos2);
+
+        write(fd, mensaje, strlen(mensaje));
+    }
+
+    // Comprobar si marca el jugador 1
+
+    if (fondo_dcho.Rebota(esfera))
+    {
+        esfera.centro.x = 0;
+        esfera.centro.y = rand() / (float)RAND_MAX;
+        esfera.velocidad.x = -2 - 2 * rand() / (float)RAND_MAX;
+        esfera.velocidad.y = -2 - 2 * rand() / (float)RAND_MAX;
+
+        puntos1++;
+
+        char mensaje[100];
+
+        sprintf(mensaje,
+                "Jugador 1 marca 1 punto, lleva un total de %d puntos.\n",
+                puntos1);
+
+        write(fd, mensaje, strlen(mensaje));
+    }
+
+    // Enviar coordenadas al cliente mediante socket (P5)
+
+    char cad[200] = {};
+
+    snprintf(cad, sizeof(cad),
+             "%f %f %f %f %f %f %f %f %f %f %d %d",
+             esfera.centro.x,
+             esfera.centro.y,
+             jugador1.x1,
+             jugador1.y1,
+             jugador1.x2,
+             jugador1.y2,
+             jugador2.x1,
+             jugador2.y1,
+             jugador2.x2,
+             jugador2.y2,
+             puntos1,
+             puntos2);
+
+    if (socketCliente.Send(cad, sizeof(cad)) != sizeof(cad))
+    {
+        printf("Error al enviar coordenadas\n");
+        exit(1);
+    }
+
+    // Comprobar si algún jugador gana la partida
+
+    if (puntos1 >= 5)
+    {
+        char mensaje1[100];
+
+        sprintf(mensaje1,
+                "Jugador 1 gana el partido con un resultado de %d - %d.\n",
+                puntos1, puntos2);
+
+        write(fd, mensaje1, strlen(mensaje1));
+
+        exit(0);
+    }
+
+    else if (puntos2 >= 5)
+    {
+        char mensaje2[100];
+
+        sprintf(mensaje2,
+                "Jugador 2 gana el partido con un resultado de %d - %d.\n",
+                puntos1, puntos2);
+
+        write(fd, mensaje2, strlen(mensaje2));
+
+        exit(0);
+    }
 }
 
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 {
-	switch(key)
-	{
-//	case 'a':jugador1.velocidad.x=-1;break;
-//	case 'd':jugador1.velocidad.x=1;break;
-	case 's':jugador1.velocidad.y=-4;break;
-	case 'w':jugador1.velocidad.y=4;break;
-	case 'l':jugador2.velocidad.y=-4;break;
-	case 'o':jugador2.velocidad.y=4;break;
-
-	}
+    switch(key)
+    {
+        case 's': ordenJugador1 = -4; break;
+        case 'w': ordenJugador1 = 4; break;
+        case 'l': ordenJugador2 = -4; break;
+        case 'o': ordenJugador2 = 4; break;
+    }
 }
 
 void CMundo::OnKeyboardUp(unsigned char key, int x, int y)
 {
-   
     switch(key)
     {
         case 's':
         case 'w':
-            jugador1.velocidad.y = 0;
+            ordenJugador1 = 0;
             break;
 
         case 'l':
         case 'o':
-            jugador2.velocidad.y = 0;
+            ordenJugador2 = 0;
             break;
     }
 }
@@ -317,8 +359,46 @@ void CMundo::Init()
     	exit(1);
 	}
 	
-	/* Crear y abrir la FIFO de coordenadas (P4) */
+	/* Inicializar el socket del servidor (P5) */
 
+	char ip[] = "127.0.0.1";
+	int puerto = 5000;
+
+	if (socketConexion.InitServer(ip, puerto) == -1){
+    		printf("Error al inicializar el servidor\n");
+    		exit(1);
+	}
+	
+	/* Esperar la conexión del cliente */
+
+	printf("Esperando conexion del cliente...\n");
+
+	socketCliente = socketConexion.Accept();
+
+	printf("Cliente conectado\n");
+	
+	/* Recibir el nombre del cliente */
+
+	char nombre[100] = {};
+	int recibidos = 0;
+
+	while (recibidos < sizeof(nombre)){
+    		int n = socketCliente.Receive(nombre + recibidos,sizeof(nombre) - recibidos);
+
+    		if (n == -1){
+        		printf("Error al recibir el nombre del cliente\n");
+        		exit(1);
+    		}
+
+    		recibidos += n;
+	}
+
+	nombre[99] = '\0';
+
+	printf("Se ha conectado el cliente: %s\n", nombre);
+	
+	/* Crear y abrir la FIFO de coordenadas (P4) 
+	
 	unlink("/tmp/FIFO_COORDENADAS");
 
 	if (mkfifo("/tmp/FIFO_COORDENADAS", 0666) == -1){
@@ -334,7 +414,7 @@ void CMundo::Init()
     		perror("Error al abrir FIFO_COORDENADAS");
     		exit(1);
 	}
-	
+	*/
 	
 	// Crear el hilo encargado de recibir las teclas del cliente
 
