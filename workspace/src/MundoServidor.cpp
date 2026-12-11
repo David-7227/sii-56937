@@ -170,68 +170,126 @@ void CMundo::OnDraw()
 }
 
 void CMundo::OnTimer(int value)
-{	
-
-	//
-	static int contador = 0;
-
-contador++;
-
-if (contador % 100==0)
 {
-    printf("SERVIDOR: OnTimer numero %d\n", contador);
-    fflush(stdout);
-}
+    // Aplicar las órdenes recibidas del cliente
 
-	//
-	
-	
-	// Enviar las coordenadas al cliente mediante socket
+    jugador1.velocidad.y = ordenJugador1.load();
+    jugador2.velocidad.y = ordenJugador2.load();
 
-	char cad[200] = {};
+    // Mover las raquetas y la pelota
 
-	snprintf(cad, sizeof(cad),
-	    "%f %f %f %f %f %f %f %f %f %f %d %d",
-	    esfera.centro.x,
-	    esfera.centro.y,
-	    jugador1.x1,
-	    jugador1.y1,
-	    jugador1.x2,
-	    jugador1.y2,
-	    jugador2.x1,
-	    jugador2.y1,
-	    jugador2.x2,
-	    jugador2.y2,
-	    puntos1,
-	    puntos2);
-	/*
-	if (socketCliente.Send(cad, sizeof(cad)) != sizeof(cad)){
-	    printf("Error al enviar las coordenadas al cliente\n");
-	}
-	*/
-	
-	static bool primeraVez = true;
+    jugador1.Mueve(0.025f);
+    jugador2.Mueve(0.025f);
+    esfera.Mueve(0.025f);
 
-	if (primeraVez){
-    		printf("SERVIDOR: Voy a enviar coordenadas\n");
-    		fflush(stdout);
-	}
-//
-int enviados = socketCliente.Send(cad, sizeof(cad));
+    // Comprobar colisiones con las paredes
 
-if (primeraVez)
-{
-    printf("SERVIDOR: Send ha devuelto %d\n", enviados);
-    fflush(stdout);
-    primeraVez = false;
-}
+    int i;
 
-if (enviados != sizeof(cad))
-{
-    printf("Error al enviar coordenadas\n");
-}
-//	
-	
+    for (i = 0; i < paredes.size(); i++)
+    {
+        paredes[i].Rebota(esfera);
+        paredes[i].Rebota(jugador1);
+        paredes[i].Rebota(jugador2);
+    }
+
+    // Comprobar colisiones con las raquetas
+
+    jugador1.Rebota(esfera);
+    jugador2.Rebota(esfera);
+
+    // Comprobar si marca el jugador 2
+
+    if (fondo_izq.Rebota(esfera))
+    {
+        esfera.centro.x = 0;
+        esfera.centro.y = rand() / (float)RAND_MAX;
+        esfera.velocidad.x = 2 + 2 * rand() / (float)RAND_MAX;
+        esfera.velocidad.y = 2 + 2 * rand() / (float)RAND_MAX;
+
+        puntos2++;
+
+        char mensaje[100];
+
+        sprintf(mensaje,
+                "Jugador 2 marca 1 punto, lleva un total de %d puntos.\n",
+                puntos2);
+
+        write(fd, mensaje, strlen(mensaje));
+    }
+
+    // Comprobar si marca el jugador 1
+
+    if (fondo_dcho.Rebota(esfera))
+    {
+        esfera.centro.x = 0;
+        esfera.centro.y = rand() / (float)RAND_MAX;
+        esfera.velocidad.x = -2 - 2 * rand() / (float)RAND_MAX;
+        esfera.velocidad.y = -2 - 2 * rand() / (float)RAND_MAX;
+
+        puntos1++;
+
+        char mensaje[100];
+
+        sprintf(mensaje,
+                "Jugador 1 marca 1 punto, lleva un total de %d puntos.\n",
+                puntos1);
+
+        write(fd, mensaje, strlen(mensaje));
+    }
+
+    // Enviar coordenadas al cliente mediante socket (P5)
+
+    char cad[200] = {};
+
+    snprintf(cad, sizeof(cad),
+             "%f %f %f %f %f %f %f %f %f %f %d %d",
+             esfera.centro.x,
+             esfera.centro.y,
+             jugador1.x1,
+             jugador1.y1,
+             jugador1.x2,
+             jugador1.y2,
+             jugador2.x1,
+             jugador2.y1,
+             jugador2.x2,
+             jugador2.y2,
+             puntos1,
+             puntos2);
+
+    if (socketCliente.Send(cad, sizeof(cad)) != sizeof(cad))
+    {
+        printf("Error al enviar coordenadas\n");
+        exit(1);
+    }
+
+    // Comprobar si algún jugador gana la partida
+
+    if (puntos1 >= 5)
+    {
+        char mensaje1[100];
+
+        sprintf(mensaje1,
+                "Jugador 1 gana el partido con un resultado de %d - %d.\n",
+                puntos1, puntos2);
+
+        write(fd, mensaje1, strlen(mensaje1));
+
+        exit(0);
+    }
+
+    else if (puntos2 >= 5)
+    {
+        char mensaje2[100];
+
+        sprintf(mensaje2,
+                "Jugador 2 gana el partido con un resultado de %d - %d.\n",
+                puntos1, puntos2);
+
+        write(fd, mensaje2, strlen(mensaje2));
+
+        exit(0);
+    }
 }
 
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
