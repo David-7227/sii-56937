@@ -1,6 +1,13 @@
 
 DAVID FERNANDEZ
 
+# Práctica 5:
+
+En esta práctica hemos sustituido las tuberías FIFO que comunicaban el programa cliente con el servidor por una comunicación mediante sockets, utilizando la clase Socket proporcionada por la profesora. Para ello, hemos modificado ambos programas para que el servidor espere la conexión del cliente a través de una dirección IP y un puerto, y el cliente se conecte y envíe su nombre.
+
+Una vez establecida la conexión, el servidor envía las coordenadas de la pelota y las raquetas al cliente, mientras que este envía las teclas pulsadas para controlar el juego. Hemos mantenido el hilo encargado de recibir los comandos, la comunicación del servidor con el logger mediante FIFO y la memoria compartida entre el cliente y el bot. De esta forma, ambos programas muestran la misma partida y pueden comunicarse incluso desde ordenadores diferentes.
+
+
 # Práctica 4:
 
 Se ha separado el programa tenis en otros dos programas llamados cliente y servidor. 
